@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lodestar — open maps, zero ads</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,900&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --paper:#f3eee2;
+    --paper-2:#ece4d3;
+    --ink:#1a1812;
+    --ink-soft:#5a544444;
+    --muted:#6b6450;
+    --line:#1a18121f;
+    --accent:#d6451f;
+    --accent-ink:#9a2f12;
+    --route:#1f6f63;
+    --shadow:0 2px 0 var(--ink), 0 10px 30px -12px #1a181266;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    font-family:"Hanken Grotesk",sans-serif;
+    color:var(--ink);
+    background:var(--paper);
+    overflow:hidden;
+    position:fixed;inset:0;
+  }
+
+  /* ---------- Map ---------- */
+  #map{position:absolute;inset:0;z-index:1;background:var(--paper-2);}
+  .leaflet-container{font-family:"JetBrains Mono",monospace;}
+  .leaflet-control-zoom{border:2px solid var(--ink)!important;border-radius:0!important;box-shadow:var(--shadow)!important;margin:14px!important;}
+  .leaflet-control-zoom a{
+    background:var(--paper)!important;color:var(--ink)!important;
+    border:none!important;border-bottom:1px solid var(--line)!important;
+    width:38px;height:38px;line-height:38px;font-size:20px;font-weight:700;
+  }
+  .leaflet-control-zoom a:hover{background:var(--accent)!important;color:var(--paper)!important;}
+  .leaflet-bar a:last-child{border-bottom:none!important;}
+  .leaflet-control-attribution{
+    background:#f3eee2cc!important;font-size:10px!important;
+    font-family:"JetBrains Mono",monospace!important;color:var(--muted)!important;
+    border-top:1px solid var(--line);border-left:1px solid var(--line);
+  }
+  .leaflet-control-attribution a{color:var(--accent-ink)!important;}
+
+  /* ---------- Pins ---------- */
+  .pin{position:relative;width:26px;height:26px;}
+  .pin-dot{
+    width:26px;height:26px;border-radius:50% 50% 50% 0;
+    background:var(--accent);border:2px solid var(--ink);
+    transform:rotate(-45deg);box-shadow:0 6px 12px -4px #1a1812aa;
+  }
+  .pin-dot::after{content:"";position:absolute;top:8px;left:8px;width:8px;height:8px;border-radius:50%;background:var(--paper);}
+  .pin-me .pin-dot{background:var(--route);}
+  .me-pulse{
+    width:18px;height:18px;border-radius:50%;background:var(--route);
+    border:3px solid var(--paper);box-shadow:0 0 0 2px var(--route),0 4px 10px -2px #0006;
+  }
+
+  /* ---------- Top chrome ---------- */
+  .topbar{
+    position:absolute;top:0;left:0;right:0;z-index:1000;
+    padding:14px;display:flex;flex-direction:column;gap:10px;
+    pointer-events:none;
+  }
+  .brand{
+    display:flex;align-items:center;gap:9px;align-self:flex-start;
+    background:var(--ink);color:var(--paper);
+    padding:7px 12px 7px 11px;border:2px solid var(--ink);box-shadow:var(--shadow);
+    pointer-events:auto;
+  }
+  .brand .star{font-size:18px;line-height:1;color:var(--accent);}
+  .brand b{font-family:"Fraunces",serif;font-weight:900;font-size:20px;letter-spacing:.3px;}
+  .brand .tag{
+    font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:1px;
+    text-transform:uppercase;color:#f3eee2aa;border-left:1px solid #f3eee23a;padding-left:9px;margin-left:2px;
+  }
+  .badge-noads{
+    font-family:"JetBrains Mono",monospace;font-size:10px;font-weight:700;letter-spacing:.5px;
+    color:var(--accent);background:var(--paper);border:1px solid var(--accent);
+    padding:1px 6px;margin-left:4px;
+  }
+
+  /* ---------- Search ---------- */
+  .search-wrap{pointer-events:auto;width:100%;max-width:430px;}
+  .searchbar{
+    display:flex;align-items:center;background:var(--paper);
+    border:2px solid var(--ink);box-shadow:var(--shadow);
+  }
+  .searchbar svg{margin:0 4px 0 12px;flex:none;}
+  .searchbar input{
+    flex:1;border:none;background:transparent;outline:none;
+    font-family:"Hanken Grotesk",sans-serif;font-size:16px;color:var(--ink);
+    padding:13px 8px 13px 4px;min-width:0;
+  }
+  .searchbar input::placeholder{color:var(--muted);}
+  .searchbar .clr{
+    border:none;background:none;color:var(--muted);font-size:20px;
+    padding:0 14px;cursor:pointer;display:none;
+  }
+  .searchbar .clr.show{display:block;}
+
+  .results{
+    margin-top:8px;background:var(--paper);border:2px solid var(--ink);
+    box-shadow:var(--shadow);max-height:46vh;overflow-y:auto;display:none;
+  }
+  .results.show{display:block;}
+  .res{
+    display:flex;gap:11px;align-items:flex-start;padding:11px 13px;cursor:pointer;
+    border-bottom:1px solid var(--line);
+  }
+  .res:last-child{border-bottom:none;}
+  .res:hover,.res:focus{background:var(--paper-2);outline:none;}
+  .res .idx{
+    font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;
+    color:var(--paper);background:var(--ink);min-width:20px;height:20px;
+    display:flex;align-items:center;justify-content:center;margin-top:2px;flex:none;
+  }
+  .res .body{min-width:0;}
+  .res .name{font-weight:600;font-size:15px;line-height:1.2;}
+  .res .addr{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.25;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .res-msg{padding:14px;font-size:13.5px;color:var(--muted);
+    font-family:"JetBrains Mono",monospace;}
+
+  /* ---------- Locate button ---------- */
+  .fab{
+    position:absolute;right:14px;bottom:118px;z-index:1000;
+    width:46px;height:46px;background:var(--paper);border:2px solid var(--ink);
+    box-shadow:var(--shadow);cursor:pointer;display:flex;align-items:center;justify-content:center;
+    color:var(--ink);transition:transform .08s;
+  }
+  .fab:active{transform:translateY(2px);}
+  .fab.live{color:var(--route);border-color:var(--route);}
+
+  /* ---------- Place / route card ---------- */
+  .sheet{
+    position:absolute;left:0;right:0;bottom:0;z-index:1100;
+    background:var(--paper);border-top:2px solid var(--ink);
+    box-shadow:0 -10px 30px -12px #1a181255;
+    transform:translateY(115%);transition:transform .28s cubic-bezier(.22,1,.36,1);
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .sheet.up{transform:translateY(0);}
+  .sheet .grab{width:42px;height:4px;background:var(--line);border-radius:2px;margin:0 auto 12px;}
+  .sheet .ttl{font-family:"Fraunces",serif;font-weight:600;font-size:22px;line-height:1.1;padding-right:34px;}
+  .sheet .sub{font-size:13px;color:var(--muted);margin-top:5px;line-height:1.35;}
+  .sheet .close{
+    position:absolute;top:14px;right:14px;border:none;background:none;
+    font-size:24px;color:var(--muted);cursor:pointer;line-height:1;
+  }
+  .meta{display:flex;gap:18px;margin-top:14px;flex-wrap:wrap;}
+  .meta .k{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:1px;
+    text-transform:uppercase;color:var(--muted);}
+  .meta .v{font-family:"Fraunces",serif;font-weight:600;font-size:21px;}
+  .meta .v small{font-family:"Hanken Grotesk",sans-serif;font-size:13px;font-weight:500;color:var(--muted);}
+
+  .modes{display:flex;gap:6px;margin-top:14px;}
+  .mode{
+    flex:1;font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;
+    letter-spacing:.5px;text-transform:uppercase;padding:9px 4px;cursor:pointer;
+    background:var(--paper);border:1.5px solid var(--ink);color:var(--ink);
+    display:flex;align-items:center;justify-content:center;gap:6px;
+  }
+  .mode.on{background:var(--ink);color:var(--paper);}
+  .actions{display:flex;gap:8px;margin-top:14px;}
+  .btn{
+    flex:1;font-family:"Hanken Grotesk",sans-serif;font-weight:600;font-size:15px;
+    padding:13px;cursor:pointer;border:2px solid var(--ink);
+    display:flex;align-items:center;justify-content:center;gap:8px;
+  }
+  .btn-go{background:var(--accent);color:var(--paper);}
+  .btn-go:active{transform:translateY(2px);}
+  .btn-ghost{background:var(--paper);color:var(--ink);flex:none;width:52px;}
+  .note{font-size:11.5px;color:var(--muted);margin-top:11px;font-family:"JetBrains Mono",monospace;}
+
+  /* spinner */
+  .spin{width:15px;height:15px;border:2px solid #ffffff66;border-top-color:#fff;border-radius:50%;
+    animation:sp .6s linear infinite;display:inline-block;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  .ld .res-msg .spin{border-color:#1a18123a;border-top-color:var(--accent);}
+
+  @media(max-width:520px){
+    .brand .tag{display:none;}
+    .sheet .ttl{font-size:20px;}
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="topbar">
+  <div class="brand">
+    <span class="star">✦</span>
+    <b>Lodestar</b>
+    <span class="tag">open maps</span>
+    <span class="badge-noads">0 ADS</span>
+  </div>
+
+  <div class="search-wrap">
+    <div class="searchbar">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6b6450" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="q" type="search" placeholder="Search places, addresses, cities…" autocomplete="off">
+      <button class="clr" id="clr" title="Clear">×</button>
+    </div>
+    <div class="results" id="results"></div>
+  </div>
+</div>
+
+<button class="fab" id="locate" title="My location">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8.2"/></svg>
+</button>
+
+<div class="sheet" id="sheet">
+  <div class="grab"></div>
+  <button class="close" id="sheetClose">×</button>
+  <div class="ttl" id="placeTtl">—</div>
+  <div class="sub" id="placeSub"></div>
+
+  <div class="meta" id="routeMeta" style="display:none">
+    <div><div class="k">Distance</div><div class="v" id="rDist">—</div></div>
+    <div><div class="k">Time</div><div class="v" id="rTime">—</div></div>
+  </div>
+
+  <div class="modes" id="modes">
+    <div class="mode on" data-mode="driving">🚗 Drive</div>
+    <div class="mode" data-mode="cycling">🚲 Cycle</div>
+    <div class="mode" data-mode="walking">🚶 Walk</div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-go" id="goBtn">Directions from my location</button>
+    <button class="btn btn-ghost" id="clearRoute" title="Clear route">⤬</button>
+  </div>
+  <div class="note" id="note">Routing &amp; map data © OpenStreetMap contributors. No tracking, no sponsored pins.</div>
+</div>
+
+<script>
+/* ---------------- Map setup ---------------- */
+const map = L.map('map', { zoomControl:true, attributionControl:true })
+  .setView([40.7128, -74.006], 13);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+map.zoomControl.setPosition('topright');
+
+/* custom pin icons */
+const destIcon = L.divIcon({ className:'', html:'<div class="pin"><div class="pin-dot"></div></div>', iconSize:[26,26], iconAnchor:[6,26] });
+const meIcon   = L.divIcon({ className:'', html:'<div class="me-pulse"></div>', iconSize:[18,18], iconAnchor:[9,9] });
+
+let destMarker=null, meMarker=null, routeLine=null, routeCasing=null;
+let selected=null;        // {lat,lon,name,sub}
+let myLatLng=null;        // [lat,lon]
+let mode='driving';
+
+/* ---------------- Search (Nominatim) ---------------- */
+const q=document.getElementById('q'), resultsEl=document.getElementById('results'), clrBtn=document.getElementById('clr');
+let searchTimer=null, lastQuery='';
+
+q.addEventListener('input', ()=>{
+  clrBtn.classList.toggle('show', q.value.length>0);
+  clearTimeout(searchTimer);
+  const term=q.value.trim();
+  if(term.length<3){ resultsEl.classList.remove('show'); return; }
+  searchTimer=setTimeout(()=>runSearch(term), 350);
+});
+q.addEventListener('keydown', e=>{ if(e.key==='Enter'){ clearTimeout(searchTimer); const t=q.value.trim(); if(t.length>=2) runSearch(t);} });
+clrBtn.addEventListener('click', ()=>{ q.value=''; clrBtn.classList.remove('show'); resultsEl.classList.remove('show'); q.focus(); });
+
+async function runSearch(term){
+  if(term===lastQuery && resultsEl.classList.contains('show')) return;
+  lastQuery=term;
+  resultsEl.classList.add('show','ld');
+  resultsEl.innerHTML='<div class="res-msg"><span class="spin"></span> &nbsp;Searching open map data…</div>';
+  const c = map.getCenter();
+  const url='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6'
+    +'&q='+encodeURIComponent(term)
+    +'&viewbox='+(c.lng-0.6)+','+(c.lat+0.4)+','+(c.lng+0.6)+','+(c.lat-0.4);
+  try{
+    const r=await fetch(url,{headers:{'Accept':'application/json'}});
+    const data=await r.json();
+    resultsEl.classList.remove('ld');
+    if(!Array.isArray(data)||!data.length){
+      resultsEl.innerHTML='<div class="res-msg">No matches found. Try a different spelling or add a city.</div>'; return;
+    }
+    resultsEl.innerHTML='';
+    data.forEach((d,i)=>{
+      const parts=d.display_name.split(', ');
+      const name=parts.shift();
+      const el=document.createElement('div');
+      el.className='res'; el.tabIndex=0;
+      el.innerHTML='<div class="idx">'+(i+1)+'</div><div class="body"><div class="name"></div><div class="addr"></div></div>';
+      el.querySelector('.name').textContent=name;
+      el.querySelector('.addr').textContent=parts.join(', ');
+      const pick=()=>choose({lat:+d.lat, lon:+d.lon, name:name, sub:parts.join(', ')});
+      el.addEventListener('click', pick);
+      el.addEventListener('keydown', e=>{ if(e.key==='Enter') pick(); });
+      resultsEl.appendChild(el);
+    });
+  }catch(err){
+    resultsEl.classList.remove('ld');
+    resultsEl.innerHTML='<div class="res-msg">Search service unreachable. If you opened this inside a sandbox, try opening the file directly in a browser.</div>';
+  }
+}
+
+/* ---------------- Choose a place ---------------- */
+function choose(place){
+  selected=place;
+  resultsEl.classList.remove('show');
+  q.blur();
+  if(destMarker) map.removeLayer(destMarker);
+  destMarker=L.marker([place.lat,place.lon],{icon:destIcon}).addTo(map);
+  map.flyTo([place.lat,place.lon], Math.max(map.getZoom(),15), {duration:.8});
+  clearRouteLayers();
+  document.getElementById('routeMeta').style.display='none';
+  document.getElementById('placeTtl').textContent=place.name;
+  document.getElementById('placeSub').textContent=place.sub||'';
+  document.getElementById('note').textContent='Map data © OpenStreetMap contributors. No tracking, no sponsored pins.';
+  openSheet();
+}
+
+/* ---------------- Sheet ---------------- */
+const sheet=document.getElementById('sheet');
+function openSheet(){ sheet.classList.add('up'); }
+function closeSheet(){ sheet.classList.remove('up'); }
+document.getElementById('sheetClose').addEventListener('click', closeSheet);
+
+/* ---------------- Mode chips ---------------- */
+document.querySelectorAll('.mode').forEach(m=>{
+  m.addEventListener('click', ()=>{
+    document.querySelectorAll('.mode').forEach(x=>x.classList.remove('on'));
+    m.classList.add('on'); mode=m.dataset.mode;
+    if(routeLine && myLatLng && selected) computeRoute();
+  });
+});
+
+/* ---------------- Locate ---------------- */
+const locateBtn=document.getElementById('locate');
+locateBtn.addEventListener('click', ()=>{
+  if(!navigator.geolocation){ alert('Geolocation not supported by this browser.'); return; }
+  locateBtn.innerHTML='<span class="spin" style="border-color:#1a18123a;border-top-color:var(--route)"></span>';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    myLatLng=[pos.coords.latitude,pos.coords.longitude];
+    setMe(myLatLng);
+    map.flyTo(myLatLng, 15, {duration:.8});
+    restoreLocateIcon(true);
+  }, err=>{
+    restoreLocateIcon(false);
+    alert('Could not get your location: '+err.message);
+  }, {enableHighAccuracy:true, timeout:9000});
+});
+function restoreLocateIcon(live){
+  locateBtn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8.2"/></svg>';
+  locateBtn.classList.toggle('live', !!live);
+}
+function setMe(ll){
+  if(meMarker) map.removeLayer(meMarker);
+  meMarker=L.marker(ll,{icon:meIcon, zIndexOffset:-100}).addTo(map);
+}
+
+/* ---------------- Directions (OSRM) ---------------- */
+const goBtn=document.getElementById('goBtn');
+goBtn.addEventListener('click', ()=>{
+  if(!selected) return;
+  if(myLatLng){ computeRoute(); return; }
+  goBtn.innerHTML='<span class="spin"></span> Locating…';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    myLatLng=[pos.coords.latitude,pos.coords.longitude];
+    setMe(myLatLng); locateBtn.classList.add('live');
+    computeRoute();
+  }, err=>{
+    goBtn.textContent='Directions from my location';
+    alert('Need your location for directions: '+err.message);
+  }, {enableHighAccuracy:true, timeout:9000});
+});
+
+document.getElementById('clearRoute').addEventListener('click', ()=>{
+  clearRouteLayers();
+  document.getElementById('routeMeta').style.display='none';
+  goBtn.textContent='Directions from my location';
+});
+
+function clearRouteLayers(){
+  if(routeLine) map.removeLayer(routeLine), routeLine=null;
+  if(routeCasing) map.removeLayer(routeCasing), routeCasing=null;
+}
+
+async function computeRoute(){
+  goBtn.innerHTML='<span class="spin"></span> Routing…';
+  const profileMap={driving:'driving',cycling:'cycling',walking:'walking'};
+  const prof=profileMap[mode]||'driving';
+  const coords=myLatLng[1]+','+myLatLng[0]+';'+selected.lon+','+selected.lat;
+  let data=null, usedFallback=false;
+  try{
+    const url='https://router.project-osrm.org/route/v1/'+prof+'/'+coords+'?overview=full&geometries=geojson';
+    let r=await fetch(url); data=await r.json();
+    if(data.code!=='Ok'){ // public demo may only host driving — fall back
+      const r2=await fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson');
+      data=await r2.json(); usedFallback=(data.code==='Ok');
+    }
+  }catch(e){ data=null; }
+
+  if(!data || data.code!=='Ok' || !data.routes || !data.routes.length){
+    // straight-line fallback so the app still gives an answer
+    drawStraightLine();
+    goBtn.textContent='Directions from my location';
+    return;
+  }
+  const route=data.routes[0];
+  const latlngs=route.geometry.coordinates.map(c=>[c[1],c[0]]);
+  clearRouteLayers();
+  routeCasing=L.polyline(latlngs,{color:'#1a1812',weight:9,opacity:1,lineJoin:'round'}).addTo(map);
+  routeLine=L.polyline(latlngs,{color:'#d6451f',weight:5,opacity:1,lineJoin:'round'}).addTo(map);
+  map.fitBounds(routeLine.getBounds(),{padding:[60,60]});
+
+  const km=route.distance/1000;
+  const distTxt = km<1 ? Math.round(route.distance)+'<small> m</small>'
+                       : km.toFixed(km<10?1:0)+'<small> km</small>';
+  const mins=Math.round(route.duration/60);
+  const timeTxt = mins<60 ? mins+'<small> min</small>'
+                          : Math.floor(mins/60)+'<small> h </small>'+(mins%60)+'<small> min</small>';
+  document.getElementById('rDist').innerHTML=distTxt;
+  document.getElementById('rTime').innerHTML=timeTxt;
+  document.getElementById('routeMeta').style.display='flex';
+  document.getElementById('note').textContent= usedFallback
+    ? 'Showing driving route (open routing demo). Map data © OpenStreetMap.'
+    : 'Route via open routing engine. Map data © OpenStreetMap contributors.';
+  goBtn.textContent='Re-route';
+  openSheet();
+}
+
+function drawStraightLine(){
+  clearRouteLayers();
+  const latlngs=[myLatLng,[selected.lat,selected.lon]];
+  routeLine=L.polyline(latlngs,{color:'#d6451f',weight:4,opacity:.9,dashArray:'2 9',lineCap:'round'}).addTo(map);
+  map.fitBounds(routeLine.getBounds(),{padding:[60,60]});
+  const d=map.distance(myLatLng,[selected.lat,selected.lon])/1000;
+  document.getElementById('rDist').innerHTML=d.toFixed(1)+'<small> km</small>';
+  document.getElementById('rTime').innerHTML='—';
+  document.getElementById('routeMeta').style.display='flex';
+  document.getElementById('note').textContent='Routing engine unavailable — showing straight-line distance only.';
+}
+
+/* tap on map to drop a pin + reverse geocode */
+map.on('click', async (e)=>{
+  const {lat,lng}=e.latlng;
+  choose({lat,lon:lng,name:'Dropped pin',sub:lat.toFixed(5)+', '+lng.toFixed(5)});
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+lat+'&lon='+lng);
+    const d=await r.json();
+    if(d && d.display_name){
+      const parts=d.display_name.split(', ');
+      selected.name=parts.shift(); selected.sub=parts.join(', ');
+      document.getElementById('placeTtl').textContent=selected.name;
+      document.getElementById('placeSub').textContent=selected.sub;
+    }
+  }catch(_){}
+});
+</script>
+</body>
+</html>
